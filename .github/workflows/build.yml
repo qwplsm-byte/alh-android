@@ -24,7 +24,8 @@ jobs:
           git clone --depth 1 https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan.git /tmp/esrgan
           git clone --depth 1 https://github.com/nihui/rife-ncnn-vulkan.git /tmp/rife
           sed -i 's/if (opt.use_shader_pack8)/if (false)/' /tmp/rife/src/warp.cpp
-          sed -i 's/net.opt.use_fp16_packed = true;/net.opt.use_fp16_packed = false;/; s/net.opt.use_fp16_storage = true;/net.opt.use_fp16_storage = false;/; s/net.opt.use_int8_storage = true;/net.opt.use_int8_storage = false;/' /tmp/esrgan/src/realesrgan.cpp
+          sed -i 's/net.opt.use_int8_storage = true;/net.opt.use_int8_storage = false;/' /tmp/esrgan/src/realesrgan.cpp
+          sed -i 's/opt.use_int8_storage = true;/opt.use_int8_storage = false;/' /tmp/rife/src/rife.cpp
           mkdir -p $GITHUB_WORKSPACE/app/src/main/assets/models/rife-v4.6
           cp /tmp/rife/models/rife-v4.6/flownet.* $GITHUB_WORKSPACE/app/src/main/assets/models/rife-v4.6/
           curl -sL -o /tmp/esr.zip https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip
