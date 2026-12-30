@@ -1,0 +1,9 @@
+local.properties
+app/build/
+app/.cxx/
+.gradle/
+app/src/main/assets/models/*.bin
+app/src/main/assets/models/*.param
+app/src/main/assets/models/rife-v4.6/*.bin
+app/src/main/assets/models/rife-v4.6/*.param
+src/
