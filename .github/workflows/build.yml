@@ -24,8 +24,8 @@ jobs:
           git clone --depth 1 https://github.com/xinntao/Real-ESRGAN-ncnn-vulkan.git /tmp/esrgan
           git clone --depth 1 https://github.com/nihui/rife-ncnn-vulkan.git /tmp/rife
           sed -i 's/if (opt.use_shader_pack8)/if (false)/' /tmp/rife/src/warp.cpp
-          mkdir -p app/src/main/assets/models/rife-v4.6
-          cp /tmp/rife/models/rife-v4.6/flownet.* app/src/main/assets/models/rife-v4.6/
+          mkdir -p $GITHUB_WORKSPACE/app/src/main/assets/models/rife-v4.6
+          cp /tmp/rife/models/rife-v4.6/flownet.* $GITHUB_WORKSPACE/app/src/main/assets/models/rife-v4.6/
           curl -sL -o /tmp/esr.zip https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesrgan-ncnn-vulkan-20220424-ubuntu.zip
           cd /tmp && unzip -o -q esr.zip 'models/realesr-animevideov3-x2.*' 'models/realesr-animevideov3-x4.*' 'models/realesrgan-x4plus-anime.*'
           cp /tmp/models/realesr-animevideov3-x2.* /tmp/models/realesr-animevideov3-x4.* /tmp/models/realesrgan-x4plus-anime.* $GITHUB_WORKSPACE/app/src/main/assets/models/
