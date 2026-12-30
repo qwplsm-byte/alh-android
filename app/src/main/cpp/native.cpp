@@ -37,7 +37,7 @@ Java_cn_alh_android_Native_upscale(JNIEnv* env, jclass, jbyteArray rgb, jint w, 
         delete g_esr;
         g_esr = new RealESRGAN(g_gpu < 0 ? 0 : g_gpu, false);
         g_esr->scale = kScales[model];
-        g_esr->tilesize = 100;
+        g_esr->tilesize = 64;
         g_esr->prepadding = 10;
         std::string param = g_dir + "/" + kModels[model] + ".param";
         std::string bin = g_dir + "/" + kModels[model] + ".bin";
