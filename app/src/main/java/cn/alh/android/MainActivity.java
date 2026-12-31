@@ -1,6 +1,12 @@
 package cn.alh.android;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -36,6 +42,9 @@ import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 public class MainActivity extends Activity {
     static final int PICK_IMAGE = 1, PICK_VIDEO = 2;
@@ -44,7 +53,9 @@ public class MainActivity extends Activity {
     TextView status, info;
     ProgressBar progress;
     ImageView preview;
-    Button tabImg, tabVid, pickBtn, goBtn;
+    Button tabImg, tabVid, pickBtn, goBtn, selfBtn, copyBtn, shareBtn;
+    TextView reportView;
+    volatile String lastReport = "";
     LinearLayout modelRow;
     Button[] modelBtns = new Button[3];
     int mode = 0; // 0 image 1 video
@@ -135,6 +146,33 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(-1, -2); gp.topMargin = dp(10);
         card.addView(goBtn, gp);
         goBtn.setOnClickListener(v -> { if (!busy) start(); });
+        selfBtn = pill("一键自检（内置小图+短片）");
+        selfBtn.setBackground(round(LIGHT, 24)); selfBtn.setTextColor(INK);
+        LinearLayout.LayoutParams sbp = new LinearLayout.LayoutParams(-1, -2); sbp.topMargin = dp(10);
+        card.addView(selfBtn, sbp);
+        selfBtn.setOnClickListener(v -> { if (!busy) exec.execute(this::doSelfTest); });
+        LinearLayout reportRow = new LinearLayout(this); reportRow.setOrientation(LinearLayout.HORIZONTAL);
+        copyBtn = pill("复制报告"); shareBtn = pill("分享报告");
+        copyBtn.setBackground(round(LIGHT, 24)); copyBtn.setTextColor(INK);
+        shareBtn.setBackground(round(LIGHT, 24)); shareBtn.setTextColor(INK);
+        LinearLayout.LayoutParams rp1 = new LinearLayout.LayoutParams(0, -2, 1); rp1.topMargin = dp(10);
+        LinearLayout.LayoutParams rp2 = new LinearLayout.LayoutParams(0, -2, 1); rp2.topMargin = dp(10); rp2.leftMargin = dp(8);
+        reportRow.addView(copyBtn, rp1); reportRow.addView(shareBtn, rp2);
+        card.addView(reportRow);
+        copyBtn.setVisibility(View.GONE); shareBtn.setVisibility(View.GONE);
+        copyBtn.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("ALH自检报告", lastReport));
+            Toast.makeText(this, "报告已复制", Toast.LENGTH_SHORT).show();
+        });
+        shareBtn.setOnClickListener(v -> {
+            Intent it = new Intent(Intent.ACTION_SEND); it.setType("text/plain");
+            it.putExtra(Intent.EXTRA_SUBJECT, "ALH 自检报告"); it.putExtra(Intent.EXTRA_TEXT, lastReport);
+            startActivity(Intent.createChooser(it, "分享自检报告"));
+        });
+        reportView = text("", 13, INK, false); reportView.setTextIsSelectable(true);
+        reportView.setPadding(0, dp(10), 0, 0); reportView.setVisibility(View.GONE);
+        card.addView(reportView);
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100); progress.setVisibility(View.GONE);
@@ -210,7 +248,7 @@ public class MainActivity extends Activity {
     void setBusy(boolean b, String msg) {
         busy = b;
         runOnUiThread(() -> {
-            goBtn.setEnabled(!b); pickBtn.setEnabled(!b);
+            goBtn.setEnabled(!b); pickBtn.setEnabled(!b); if (selfBtn != null) selfBtn.setEnabled(!b);
             progress.setVisibility(b ? View.VISIBLE : View.GONE);
             if (msg != null) status.setText(msg);
         });
@@ -242,6 +280,89 @@ public class MainActivity extends Activity {
         for (int i = 0; i < px.length; i++)
             px[i] = 0xff000000 | ((rgb[i * 3] & 0xff) << 16) | ((rgb[i * 3 + 1] & 0xff) << 8) | (rgb[i * 3 + 2] & 0xff);
         return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+    }
+
+
+    static boolean allBlack(byte[] rgb) {
+        if (rgb == null || rgb.length == 0) return true;
+        for (int i = 0; i < rgb.length; i += 997) if ((rgb[i] & 0xff) > 4) return false;
+        return true;
+    }
+    static byte[] testRgb(int w, int h, int shift) {
+        byte[] rgb = new byte[w * h * 3];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            int i = (y * w + x) * 3;
+            rgb[i] = (byte) ((x * 4 + shift) & 0xff);
+            rgb[i + 1] = (byte) ((y * 4) & 0xff);
+            rgb[i + 2] = (byte) (((x + y) * 2) & 0xff);
+        }
+        return rgb;
+    }
+    void doSelfTest() {
+        setBusy(true, "自检中：探设备…");
+        StringBuilder r = new StringBuilder();
+        r.append("ALH 自检报告 v1.0.4\n");
+        long tAll = System.currentTimeMillis();
+        try {
+            if (modelDir == null) modelDir = extractModels();
+            PackageManager pm = getPackageManager();
+            ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo(); am.getMemoryInfo(mi);
+            r.append("[1/3 设备与 Vulkan]\n");
+            r.append("设备: ").append(Build.MANUFACTURER).append(" ").append(Build.MODEL)
+             .append(" (").append(Build.DEVICE).append(")\n");
+            r.append("Android: ").append(Build.VERSION.RELEASE).append(" API ").append(Build.VERSION.SDK_INT).append("\n");
+            r.append("ABI: ").append(String.join(",", Build.SUPPORTED_ABIS)).append("\n");
+            r.append("内存: ").append(mi.totalMem / 1048576).append("MB 可用 ").append(mi.availMem / 1048576).append("MB\n");
+            boolean vk = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL);
+            boolean vkVer = pm.hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION);
+            r.append("Vulkan 硬件等级特性: ").append(vk ? "有" : "无").append(" / 版本特性: ").append(vkVer ? "有" : "无").append("\n");
+            String[] mf = {"realesr-animevideov3-x2.bin","realesr-animevideov3-x4.bin","realesrgan-x4plus-anime.bin","rife-v4.6/flownet.bin"};
+            boolean modelsOk = true;
+            for (String f : mf) { File mf2 = new File(modelDir, f); long len = mf2.exists() ? mf2.length() : 0; if (len == 0) modelsOk = false;
+                r.append("模型 ").append(f).append(": ").append(len).append(" 字节\n"); }
+            r.append("分类: ").append(!modelsOk ? "模型加载失败（模型文件缺失）" : (!vk && !vkVer ? "GPU 不兼容（无 Vulkan 特性）" : "通过")).append("\n\n");
+
+            // step2 upscale 64x64 fast2x timeout 90s
+            setProgress(33, "自检中：内置小图超分（最长90秒）…");
+            r.append("[2/3 内置小图超分 64x64 快速2x]\n");
+            long t0 = System.currentTimeMillis();
+            try {
+                Future<byte[]> fut = Executors.newSingleThreadExecutor().submit(() -> Native.upscale(testRgb(64,64,0), 64, 64, 0));
+                byte[] out = fut.get(90, TimeUnit.SECONDS);
+                long ms = System.currentTimeMillis() - t0;
+                if (out == null) r.append("结果: 失败 耗时 ").append(ms).append("ms\n分类: ").append(modelsOk ? "GPU 不兼容或引擎失败（返回空）" : "模型加载失败").append("\n");
+                else if (allBlack(out)) r.append("结果: 输出全黑 ").append(out.length).append(" 字节 耗时 ").append(ms).append("ms\n分类: GPU 不兼容（GPU 路径出黑图，CPU 兜底未生效或同样失败）\n");
+                else r.append("结果: 成功 输出 ").append(out.length).append(" 字节 耗时 ").append(ms).append("ms\n分类: ").append(ms > 30000 ? "单纯慢" : "通过").append("\n");
+            } catch (TimeoutException e) {
+                r.append("结果: 超时90秒\n分类: 单纯慢或卡死（超时，未能区分）\n");
+            } catch (Exception e) {
+                r.append("结果: 异常 耗时 ").append(System.currentTimeMillis()-t0).append("ms 错误: ").append(e).append("\n分类: 未知（见错误）\n");
+            }
+            r.append("\n[3/3 几秒短片补帧模拟 64x64 两帧]\n");
+            setProgress(66, "自检中：补帧一帧（最长90秒）…");
+            t0 = System.currentTimeMillis();
+            try {
+                Future<byte[]> fut = Executors.newSingleThreadExecutor().submit(() -> Native.interpolate(testRgb(64,64,0), testRgb(64,64,16), 64, 64));
+                byte[] out = fut.get(90, TimeUnit.SECONDS);
+                long ms = System.currentTimeMillis() - t0;
+                if (out == null) r.append("结果: 失败 耗时 ").append(ms).append("ms\n分类: ").append(modelsOk ? "GPU 不兼容或引擎失败（返回空）" : "模型加载失败").append("\n");
+                else if (allBlack(out)) r.append("结果: 输出全黑 ").append(out.length).append(" 字节 耗时 ").append(ms).append("ms\n分类: GPU 不兼容（补帧出黑图）\n");
+                else r.append("结果: 成功 输出 ").append(out.length).append(" 字节 耗时 ").append(ms).append("ms\n分类: ").append(ms > 30000 ? "单纯慢" : "通过").append("\n");
+            } catch (TimeoutException e) {
+                r.append("结果: 超时90秒\n分类: 单纯慢或卡死（超时，未能区分）\n");
+            } catch (Exception e) {
+                r.append("结果: 异常 耗时 ").append(System.currentTimeMillis()-t0).append("ms 错误: ").append(e).append("\n分类: 未知（见错误）\n");
+            }
+        } catch (Exception e) {
+            r.append("自检异常: ").append(e).append("\n分类: 未知（见错误）\n");
+        }
+        r.append("\n总耗时: ").append(System.currentTimeMillis() - tAll).append("ms\n");
+        r.append("说明: 只用内置测试图，不读私人媒体，不自动上传。");
+        lastReport = r.toString();
+        runOnUiThread(() -> { reportView.setText(lastReport); reportView.setVisibility(View.VISIBLE);
+            copyBtn.setVisibility(View.VISIBLE); shareBtn.setVisibility(View.VISIBLE); });
+        setBusy(false, "自检完成 ✓ 报告在下方，可复制或分享发回");
     }
 
     void doUpscale() {
